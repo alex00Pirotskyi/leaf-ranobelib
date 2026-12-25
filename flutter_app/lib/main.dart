@@ -26,18 +26,18 @@ const demoStart =
     'https://en.wikisource.org/wiki/Pride_and_Prejudice_(1817)/Chapter_1';
 const demoEnd =
     'https://en.wikisource.org/wiki/Pride_and_Prejudice_(1817)/Chapter_3';
-const helperVersion = '3.2';
+const helperVersion = '3.3';
 const bookmarklet = 'javascript:(function(){'
     'if(window.__leafCaptureV2){window.__leafCaptureV2.resume();return;}'
     'var s=document.createElement("script");'
-    's.src="https://alex00pirotskyi.github.io/leaf-ranobelib/leaf-capture.js?rev=capture-3.2&t="+Date.now();'
+    's.src="https://alex00pirotskyi.github.io/leaf-ranobelib/leaf-capture.js?rev=capture-3.3&t="+Date.now();'
     '(document.head||document.documentElement).appendChild(s);'
     '})()';
 
 void main() {
   ui_web.platformViewRegistry.registerViewFactory('leaf-bookmarklet', (int id) {
     final a = browser.AnchorElement(href: bookmarklet)
-      ..text = 'Drag Leaf Capture v3.2 · 500 max ↗'
+      ..text = 'Drag Leaf Capture v3.3 · 500 max ↗'
       ..title = 'Drag this link into the bookmarks bar, once.'
       ..style.cssText =
           'display:flex;align-items:center;justify-content:center;'
@@ -952,7 +952,7 @@ class _LeafHomeState extends State<LeafHome> {
   Future<void> _copySelfContainedCapture() async {
     try {
       final response = await http
-          .get(Uri.base.resolve('leaf-capture.js?rev=capture-3.2'))
+          .get(Uri.base.resolve('leaf-capture.js?rev=capture-3.3'))
           .timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) {
         throw FormatException('Cannot load the in-page helper (HTTP ' +
@@ -981,7 +981,7 @@ class _LeafHomeState extends State<LeafHome> {
   Future<void> _loadCaptureSource() async {
     try {
       final response = await http
-          .get(Uri.base.resolve('leaf-capture.js?rev=capture-3.2'))
+          .get(Uri.base.resolve('leaf-capture.js?rev=capture-3.3'))
           .timeout(const Duration(seconds: 20));
       if (response.statusCode != 200) return;
       final source = utf8.decode(response.bodyBytes);
@@ -1405,7 +1405,7 @@ class _LeafHomeState extends State<LeafHome> {
                 }
               },
               icon: const Icon(Icons.bookmark_add_outlined),
-              label: const Text('Add or update bookmark · v3.2'),
+              label: const Text('Add or update bookmark · v3.3'),
             ),
           const SizedBox(height: 13),
           const Text(
