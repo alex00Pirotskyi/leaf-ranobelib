@@ -11,6 +11,7 @@
   const LEAF_ORIGIN = 'https://alex00pirotskyi.github.io';
   const sessionToken=(new URLSearchParams(location.hash.slice(1))).get('leaf_session') || '';
   const offlineJob=window.__leafOfflineJobV2 || null;
+  const VERSION = '3.1';
   const MAX = 500;
   const MIN_TEXT = 150;
   const PACE_MS = 1200;
@@ -47,7 +48,7 @@
   const panel = document.createElement('div');
   panel.style.cssText = 'background:#faf9f4;color:#28362e;border:1px solid #bdc6b8;border-radius:14px;padding:17px;box-shadow:0 10px 44px #0005';
   const titleEl = document.createElement('div');
-  titleEl.textContent = 'leaf.  chapter collector';
+  titleEl.textContent = 'Leaf Capture v' + VERSION + ' · ' + MAX + ' max';
   titleEl.style.cssText = 'font-weight:bold;font-size:16px;margin-bottom:7px';
   const msg = document.createElement('div');
   msg.style.cssText = 'min-height:34px;margin:8px 0 13px;color:#4b604d;white-space:pre-wrap;overflow-wrap:anywhere';
@@ -374,7 +375,7 @@
         previous = digest;
         // Require two identical snapshots, rather than grabbing a partially
         // rendered chapter immediately after an iframe load event.
-        if (stable >= 1) return {doc, result, mode: 'rendered'};
+        if (stable >= 1) return {doc, result, signature: digest, mode: 'rendered'};
       }
       return null;
     } finally { iframe.remove(); }
@@ -444,7 +445,7 @@
     if (result) {
       const signature = await contentSignature(result.plain.replace(/\s+/g, ' ').trim());
       repeated = contentSignatures.has(signature);
-      if (!repeated) return {doc, result, mode: 'html'};
+      if (!repeated) return {doc, result, signature, mode: 'html'};
     }
     // HTML may contain only the generic application shell. Retry through the
     // real site's own JavaScript-rendered DOM. This is also used when the
@@ -509,13 +510,14 @@
         if(visited.has(normalize(url))) throw Error('This page was already collected. Stopped to avoid a chapter loop.');
         status('Reading ' + (index + 1) + ' / ' +
           (job.urls?.length || max) + '…');
+        const started = Date.now();
         const normalizedUrl = normalize(url);
         const approved = pendingDuplicate?.url === normalizedUrl &&
           allowDuplicateOnce === normalizedUrl;
-        const {doc, result} = approved ? pendingDuplicate : await fetchChapter(url);
+        const {doc, result, signature: checked} = approved ? pendingDuplicate : await fetchChapter(url);
         if (stopped) break;
         const plain = result.plain.replace(/\s+/g, ' ').trim();
-        const signature = await contentSignature(plain);
+        const signature = checked || await contentSignature(plain);
         if (stopped) break;
         if (contentSignatures.has(signature) && !approved) {
           pendingDuplicate = {url: normalizedUrl, doc, result};
@@ -554,7 +556,9 @@
           if(!next)throw Error('Next link not found. Enter numeric start/end URLs, or choose a reader with regular Next links.');
           currentUrl=next;
         }
-        await sleep(PACE_MS);
+        // Count fetching and rendering toward the interval between starts.
+        const remaining = PACE_MS - Math.max(0, Date.now() - started);
+        if (remaining > 0) await sleep(remaining);
       }
       if(stopped){status('Paused after '+index+' chapters. Click Resume to continue.');}
       else if (index>=max) {status('Stopped at safety limit ('+max+').');send({type:'halt',token:job.token,note:'Safety limit reached before end URL'});}
@@ -622,7 +626,7 @@
   window.__leafCaptureV2={resume:()=>{
     stopped=false;
     if(window.opener&&sessionToken&&!offlineJob&&!job?.manualMode){
-      send({type:'hello',token:sessionToken,pageUrl:normalize(location.href)});
+      send({type:'hello',version:VERSION,limit:MAX,token:sessionToken,pageUrl:normalize(location.href)});
     }else if(job&&!busy)void run();
   }};
   if(offlineJob){
@@ -632,6 +636,6 @@
     status('No Leaf tab connection. Use the personalized mobile helper from Leaf, or Export JSON after collecting chapters.');
   } else {
     status('Connected to chapter page. Requesting range from Leaf…');
-    send({type:'hello',token:sessionToken,pageUrl:normalize(location.href)});
+    send({type:'hello',version:VERSION,limit:MAX,token:sessionToken,pageUrl:normalize(location.href)});
   }
 })();
