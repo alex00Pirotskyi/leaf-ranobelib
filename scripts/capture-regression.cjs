@@ -365,6 +365,23 @@ test('a complete 500-chapter range is accepted and an oversized one is rejected'
   assert.equal(sent.find(item => item.type === 'done').lastUrl, allowed.at(-1));
 });
 
+test('slow loads use the interval while fast loads wait only the balance', async () => {
+  let clock = 0;
+  const starts = [];
+  const {context} = harness({PACE_MS: 1200, Date: {now: () => clock},
+    sleep: async ms => { clock += ms; },
+    fetchChapter: async url => {
+      starts.push(clock);
+      clock += url === first ? 800 : 1600;
+      return response(url);
+    }});
+  context.job = {token: 'session', start: first, end: last,
+    urls: [first, second, last], max: 3};
+  await context.run();
+  assert.deepEqual(starts, [0, 1200, 2800]);
+  assert.equal(context.completed, true);
+});
+
 (async () => {
   for (const {name, fn} of cases) {
     await fn();
