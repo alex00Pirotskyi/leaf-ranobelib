@@ -34,7 +34,7 @@ function harness(extra = {}) {
   const context = vm.createContext({
     URL, Uint8Array, TextEncoder, crypto: webcrypto,
     location: new URL(sourceUrl),
-    MAX: 120, MIN_TEXT: 150, MAX_HTML: 600000, PACE_MS: 0,
+    MAX: 500, MIN_TEXT: 150, MAX_HTML: 600000, PACE_MS: 0, WAIT_RENDER_MS: 12000,
     sessionToken: 'session', LEAF_ORIGIN: 'https://alex00pirotskyi.github.io',
     job: null, index: 0, currentUrl: sourceUrl, captured: [], completed: false,
     busy: false, stopped: false, visited: new Set(), contentSignatures: new Set(),
@@ -178,7 +178,7 @@ test('explicit approval allows an intentional duplicate once, without hiding lat
 test('an opaque URL loop cannot produce a false successful EPUB', async () => {
   const {context, sent} = harness({fetchChapter: async url => response(url,
     [anchor(url === first ? second : first, 'Next', 'next')])});
-  context.job = {token: 'session', start: first, end: last, urls: [], max: 120};
+  context.job = {token: 'session', start: first, end: last, urls: [], max: 500};
   await context.run();
   assert.equal(context.index, 2);
   assert.equal(sent.some(item => item.type === 'done'), false);
@@ -186,7 +186,7 @@ test('an opaque URL loop cannot produce a false successful EPUB', async () => {
 });
 
 test('missing Next and safety cap remain incomplete', async () => {
-  for (const max of [1, 120]) {
+  for (const max of [1, 500]) {
     const {context, sent} = harness({fetchChapter: async url => response(url,
       max === 1 ? [anchor(second, 'Next', 'next')] : [])});
     context.job = {token: 'session', start: first, end: last, urls: [], max};
@@ -229,7 +229,7 @@ test('resuming opaque navigation retains the next pending URL', () => {
   context.captured = [{index: 0, url: first, signature: 'first'}];
   context.run = () => {};
   context.acceptJob({token: 'session', start: first, end: last,
-    urls: [], max: 120, resumeFrom: 1});
+    urls: [], max: 500, resumeFrom: 1});
   assert.equal(context.currentUrl, second);
   assert.equal(context.index, 1);
   assert.equal(context.captured.length, 1);
@@ -259,7 +259,7 @@ test('the live page is checked for a challenge before extracting text', async ()
     challenge: () => true,
     selectContent: () => {throw Error('Must not inspect challenge as a chapter');},
   });
-  vm.runInContext(section('  async function fetchChapter(',
+  vm.runInContext(section('  async function waitForVisibleChapter(',
     '  function findNext('), context);
   await assert.rejects(context.fetchChapter(first), /Solve the site challenge/);
 });
@@ -273,6 +273,96 @@ test('oversize chapters halt and are never silently shortened', () => {
   const {context} = harness({selector: '', visible: () => true});
   vm.runInContext(section('  function selectContent(', '  function challenge('), context);
   assert.throws(() => context.selectContent(doc), /Nothing was truncated/);
+});
+
+
+// A DOM-shaped fixture with an explicit reader region and short paragraphs.
+// No external source or copyrighted chapter is needed to exercise extraction.
+function shortReaderFixture(lines, strong) {
+  const plain = lines.join(' ');
+  const parts = lines.map(textContent => ({textContent}));
+  const clone = {
+    textContent: plain,
+    innerHTML: lines.map(s => '<p>' + s + '</p>').join(''),
+    querySelectorAll: selector =>
+      selector === 'p,li,blockquote,pre' ? parts : [],
+  };
+  const node = {
+    textContent: plain, tagName: 'DIV', isConnected: true,
+    closest: () => null, cloneNode: () => clone,
+  };
+  const doc = {
+    body: node, title: 'Synthetic chapter',
+    querySelectorAll: selector => strong && selector === '.reader-content' ? [node] : [],
+    querySelector: () => null,
+  };
+  return {doc, clone};
+}
+
+test('short dialogue paragraphs qualify in a reader region, not an unmarked shell', () => {
+  const lines = [
+    'Where did the map lead?', 'To the old stone bridge.',
+    'We should leave before dark.', 'Bring the lantern with us.',
+    'Is there enough oil?', 'Yes, more than enough.',
+    'Then let us follow the path.', 'We will be home by dawn.',
+  ];
+  const {context} = harness({selector: '', visible: () => true});
+  vm.runInContext(section('  function selectContent(', '  function challenge('), context);
+  const reader = shortReaderFixture(lines, true);
+  const result = context.selectContent(reader.doc);
+  assert.equal(result.html, reader.clone.innerHTML);
+  assert.equal(result.paragraphCount, lines.length);
+  assert.equal(context.selectContent(shortReaderFixture(lines, false).doc), null);
+});
+
+test('a late-rendered visible chapter is accepted without an extra fetch', async () => {
+  let checks = 0;
+  const expected = response(first).result;
+  const {context} = harness({
+    document: {}, challenge: () => false,
+    selectContent: () => ++checks < 3 ? null : expected,
+    fetch: () => { throw Error('Should wait for the visible document'); },
+  });
+  vm.runInContext(section('  async function waitForVisibleChapter(',
+    '  function findNext('), context);
+  const received = await context.fetchChapter(first);
+  assert.equal(received.result, expected);
+  assert.equal(received.mode, 'visible');
+  assert(checks >= 4, 'Wait for two matching rendered snapshots');
+});
+
+test('a challenge appearing during the visible-reader wait stops capture', async () => {
+  let checks = 0;
+  const {context} = harness({
+    document: {}, challenge: () => ++checks > 1,
+    selectContent: () => null,
+    fetch: () => { throw Error('Must not fetch after challenge'); },
+  });
+  vm.runInContext(section('  async function waitForVisibleChapter(',
+    '  function findNext('), context);
+  await assert.rejects(context.fetchChapter(first), /Solve the site challenge/);
+});
+
+test('a complete 500-chapter range is accepted and an oversized one is rejected', async () => {
+  assert.match(source, /const MAX = 500;/);
+  const urls = Array.from({length: 501}, (_, i) =>
+    'https://reader.example/chapter/' + (i + 1));
+  const {context, sent, notes} = harness({fetchChapter: async url => response(url)});
+  const run = context.run;
+  context.run = () => {};
+  context.acceptJob({token: 'session', start: urls[0], end: urls[500],
+    urls, max: 501, resumeFrom: 0});
+  assert.match(notes.at(-1), /Invalid job configuration/);
+  assert.equal(context.job, null);
+  const allowed = urls.slice(0, 500);
+  context.acceptJob({token: 'session', start: allowed[0], end: allowed.at(-1),
+    urls: allowed, max: 500, resumeFrom: 0});
+  assert.equal(context.job.urls.length, 500);
+  context.run = run;
+  await context.run();
+  assert.equal(context.completed, true);
+  assert.equal(sent.filter(item => item.type === 'chapter').length, 500);
+  assert.equal(sent.find(item => item.type === 'done').lastUrl, allowed.at(-1));
 });
 
 (async () => {
