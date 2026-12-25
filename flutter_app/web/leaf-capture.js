@@ -11,7 +11,7 @@
   const LEAF_ORIGIN = 'https://alex00pirotskyi.github.io';
   const sessionToken=(new URLSearchParams(location.hash.slice(1))).get('leaf_session') || '';
   const offlineJob=window.__leafOfflineJobV2 || null;
-  const VERSION = '3.1';
+  const VERSION = '3.2';
   const MAX = 500;
   const MIN_TEXT = 150;
   const PACE_MS = 1200;
@@ -63,6 +63,15 @@
   }
   const pauseBtn = button('Pause', () => {stopped=true; status('Paused after ' + index + ' chapters.');});
   const resumeBtn = button('Resume', () => {stopped=false; if(job&&!busy) void run();});
+  let readerTab = null;
+  const openPending = button('Open missing chapter', () => {
+    const url = job?.urls?.length ? job.urls[index] : currentUrl;
+    if (!job || busy || !same(url)) return;
+    readerTab = window.open(normalize(url), '_blank');
+    status(readerTab ? 'Leave the new chapter tab open. Once the text appears, press Resume here.' :
+      'Allow pop-ups for this reader, then try again.');
+  });
+  openPending.style.display = 'none';
   button('Pick text area', () => {
     picker = true;
     status('Click a paragraph INSIDE the chapter, not the book menu.');
@@ -363,7 +372,7 @@
           throw Error('The site requested verification. Open this chapter in its own tab and solve it manually, then resume.');
         }
         const result = selectContent(doc);
-        if (!result) continue;
+        if (!result) { previous = ''; stable = 0; continue; }
         const digest = await contentSignature(result.plain.replace(/\s+/g, ' ').trim());
         if (excluded.has(digest)) {
           // A JavaScript reader often displays its last chapter while loading
@@ -381,17 +390,17 @@
     } finally { iframe.remove(); }
   }
 
-  async function waitForVisibleChapter() {
+  async function waitForVisibleChapter(target, retry = false) {
     if (challenge(document)) {
       throw Error('Solve the site challenge in this tab, then press Resume.');
     }
     const immediate = selectContent(document);
-    if (immediate) return immediate;
+    if (immediate && !retry && !contentSignatures.size) return immediate;
     // An already-open reader may still be hydrating when the bookmarklet is
     // clicked. Wait for its visible DOM before making another request.
     status('Waiting for the open reader to finish displaying chapter text…');
     const deadline = Date.now() + WAIT_RENDER_MS;
-    let previous = '';
+    let previous = immediate ? await contentSignature(immediate.plain) : '';
     while (!stopped && Date.now() < deadline) {
       await sleep(400);
       if (stopped) return null;
@@ -404,6 +413,8 @@
         continue;
       }
       const signature = await contentSignature(candidate.plain);
+      if (normalize(location.href) !== target) return null;
+      if (contentSignatures.has(signature)) { previous = ''; continue; }
       if (signature === previous) return candidate;
       previous = signature;
     }
@@ -414,11 +425,31 @@
     if (!same(url)) throw Error('Refusing cross-origin navigation.');
     const normalized = normalize(url);
     if (normalized === normalize(location.href)) {
-      const live = await waitForVisibleChapter();
+      const live = await waitForVisibleChapter(normalized);
       if (stopped) throw Error('Capture paused. Click Resume to continue.');
       if (live) return {result: live, doc: document, mode: 'visible'};
     }
 
+    // A user-opened same-origin tab can render when embedded pages cannot.
+    if (typeof readerTab !== 'undefined' && readerTab && !readerTab.closed) {
+      let doc;
+      try {
+        if (normalize(readerTab.location.href) === normalized) doc = readerTab.document;
+      } catch (_) {}
+      if (doc) {
+        if (challenge(doc)) throw Error('Complete verification in the chapter tab before resuming.');
+        const first = selectContent(doc);
+        if (!first) throw Error('Wait for the missing chapter to display, then Resume here.');
+        await sleep(480);
+        if (readerTab.document !== doc || normalize(readerTab.location.href) !== normalized ||
+            challenge(doc)) throw Error('Chapter tab changed. Check it and press Resume.');
+        const second = selectContent(doc);
+        if (!second || first.plain !== second.plain) throw Error('Chapter is still loading. Press Resume shortly.');
+        readerTab = null;
+        openPending.style.display = 'none';
+        return {doc, result: second, mode: 'reader-tab'};
+      }
+    }
     let response;
     try {
       response = await fetch(normalized, {
@@ -455,12 +486,17 @@
       : 'Waiting for the chapter text to render…');
     const rendered = await loadFrame(normalized, contentSignatures);
     if (rendered) return rendered;
+    // The real tab can finish hydrating while the separate frame stays empty.
+    if (!stopped && normalized === normalize(location.href)) {
+      const late = await waitForVisibleChapter(normalized, true);
+      if (late) return {result: late, doc: document, mode: 'visible'};
+    }
     // Keep the candidate so the user can inspect or explicitly accept a
     // legitimate repeated chapter; do not silently discard it.
     if (result) return {doc, result, mode: 'unresolved-repeat'};
-    throw Error('No readable chapter body was found at this URL. The site may ' +
-      'require its interactive reader. Open the page, use Preview text or ' +
-      'Pick text area, then resume; your earlier chapters are preserved.');
+    if (typeof openPending !== 'undefined') openPending.style.display = 'inline-block';
+    throw Error('No readable chapter body at ' + normalized +
+      '. Saved ' + index + ' chapters. Click Open missing chapter, wait for text, then Resume here.');
   }
 
   function findNext(doc, url) {
@@ -501,6 +537,15 @@
     if(!job||busy)return;
     if(!same(job.start)||!same(job.end)){status('Only pages from this website are supported.');return;}
     busy=true; stopped=false;
+    // Keep one ordered lookahead. Bound request starts even on slow readers.
+    let pending = null, active = true, lastStart = -Infinity;
+    const load = async url => {
+      const delay = PACE_MS - (Date.now() - lastStart);
+      if (delay > 0) await sleep(delay);
+      if (stopped || !active) throw Error('Capture paused.');
+      lastStart = Date.now();
+      return fetchChapter(url);
+    };
     const max=Math.min(MAX,Number(job.max)||MAX);
     try {
       while(!stopped && index<max){
@@ -510,11 +555,21 @@
         if(visited.has(normalize(url))) throw Error('This page was already collected. Stopped to avoid a chapter loop.');
         status('Reading ' + (index + 1) + ' / ' +
           (job.urls?.length || max) + '…');
-        const started = Date.now();
+
         const normalizedUrl = normalize(url);
         const approved = pendingDuplicate?.url === normalizedUrl &&
           allowDuplicateOnce === normalizedUrl;
-        const {doc, result, signature: checked} = approved ? pendingDuplicate : await fetchChapter(url);
+        const current = approved ? Promise.resolve(pendingDuplicate) :
+          pending || load(url);
+        pending = null;
+        const nextUrl = job.urls?.[index + 1];
+        if (nextUrl && index + 1 < max && same(nextUrl) && active && !approved &&
+            normalize(url) !== normalize(location.href)) {
+          pending = load(nextUrl);
+          // Observe early failures immediately, rethrow in chapter order.
+          pending.catch(() => { active = false; });
+        }
+        const {doc, result, signature: checked} = await current;
         if (stopped) break;
         const plain = result.plain.replace(/\s+/g, ' ').trim();
         const signature = checked || await contentSignature(plain);
@@ -556,9 +611,7 @@
           if(!next)throw Error('Next link not found. Enter numeric start/end URLs, or choose a reader with regular Next links.');
           currentUrl=next;
         }
-        // Count fetching and rendering toward the interval between starts.
-        const remaining = PACE_MS - Math.max(0, Date.now() - started);
-        if (remaining > 0) await sleep(remaining);
+
       }
       if(stopped){status('Paused after '+index+' chapters. Click Resume to continue.');}
       else if (index>=max) {status('Stopped at safety limit ('+max+').');send({type:'halt',token:job.token,note:'Safety limit reached before end URL'});}
@@ -566,7 +619,7 @@
       stopped=true;
       status(String(err.message||err));
       send({type:'halt',token:job.token,note:String(err.message||err),index});
-    } finally {busy=false;}
+    } finally {active=false; busy=false;}
   }
 
   function downloadJson() {
