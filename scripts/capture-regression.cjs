@@ -406,6 +406,29 @@ test('two known URLs load concurrently and commit in order', async () => {
   assert.deepEqual(sent.filter(x=>x.type==='chapter').map(x=>x.url),[first,second,last]);
 });
 
+test('reader advances in place, ignores stale prose and excludes ads', async () => {
+  let clock = 0, clicks = 0;
+  const location = new URL('https://ranobelib.me/ru/test/read/v1/c1?bid=7');
+  const target = location.href.replace('/c1','/c2');
+  const link = {href:target,hasAttribute:()=>false,click(){clicks++; location.href=target;}};
+  const stale = 'Original page. '.repeat(20);
+  const fresh = 'New chapter & prose. '.repeat(20);
+  const root = {querySelectorAll:()=>[
+    {innerText:clock < 1200 ? stale : fresh,closest:()=>null},
+    {innerText:'advert',closest:()=>true}]};
+  const {context} = harness({location,visible:()=>true,challenge:()=>false,
+    window:{addEventListener(){},removeEventListener(){}},
+    document:{title:'Chapter',querySelector:q=>q==='h1'?null:root,querySelectorAll:()=>[link]},
+    Date:{now:()=>clock},sleep:async ms=>{clock+=ms;}});
+  vm.runInContext(section('  async function waitForVisibleChapter(', '  function findNext('), context);
+  context.contentSignatures.add(await context.contentSignature(stale.trim()));
+  const page = await context.fetchChapter(target);
+  assert.equal(clicks,1);
+  assert.equal(page.result.plain,fresh.trim());
+  assert.match(page.result.html,/&amp;/);
+  assert.doesNotMatch(page.result.html,/advert/);
+});
+
 test('slow loads use the interval while fast loads wait only the balance', async () => {
   let clock = 0;
   const starts = [];
