@@ -11,7 +11,7 @@
   const LEAF_ORIGIN = 'https://alex00pirotskyi.github.io';
   const sessionToken=(new URLSearchParams(location.hash.slice(1))).get('leaf_session') || '';
   const offlineJob=window.__leafOfflineJobV2 || null;
-  const MAX = 120;
+  const MAX = 500;
   const MIN_TEXT = 150;
   const PACE_MS = 1200;
   const MAX_HTML = 600000;
@@ -240,26 +240,38 @@
       const linkRatio = linkText / Math.max(1, plain.length);
       if (!picked && linkRatio > 0.28) continue;
       const paragraphs = [...(clone.querySelectorAll?.('p,li,blockquote,pre') || [])];
-      let prose = 0, substantial = 0;
+      let prose = 0, substantial = 0, fragments = 0, fragmentChars = 0;
       for (const part of paragraphs) {
         const length = text(part).length;
+        // Do not double-count nested paragraphs inside a blockquote or list.
+        if (part.querySelector?.('p,li,blockquote,pre')) continue;
+        if (length >= 8) {
+          fragments++;
+          fragmentChars += length;
+        }
         if (length < 36) continue;
         substantial++;
         prose += length;
       }
-      // A long list of book links is not long-form prose. For flat-reader
-      // implementations (nested div/span rather than <p>), allow a strong
-      // reader-specific selector with meaningful text.
+      // Dialogue, poetry and other short-paragraph prose can be substantial
+      // in aggregate even when no individual paragraph has 36 characters.
+      // Only relax this rule in an explicit reader region, not a generic
+      // application shell. Keep the minimum total length and link checks.
       const strongReader = picked || priority >= 260;
-      const textOnly = substantial === 0 && plain.length >= 350 && strongReader &&
+      const shortProse = strongReader && fragments >= 3 &&
+        fragmentChars >= MIN_TEXT * 0.8 &&
+        fragmentChars / Math.max(1, plain.length) >= 0.65 &&
         linkRatio < 0.07;
+      const textOnly = substantial === 0 && strongReader && linkRatio < 0.07 &&
+        (plain.length >= 350 || shortProse);
       if (!picked && !textOnly && substantial === 0) continue;
       if (!picked && priority < 180 &&
           (substantial < 2 || prose < 170)) continue;
-      const coverage = prose / Math.max(1,plain.length);
+      const coverage = Math.min(1, Math.max(prose, shortProse ? fragmentChars : 0) /
+        Math.max(1, plain.length));
       const score = priority +
         Math.min(90, plain.length / 24) +
-        Math.min(80, substantial * 10) +
+        Math.min(80, (shortProse ? fragments : substantial) * 10) +
         Math.min(45, coverage * 45) -
         linkRatio * 430 -
         (priority < 0 ? 45 : 0);
@@ -277,7 +289,7 @@
         const title = (text(titleNode).slice(0,190) ||
           doc.title || fallback || 'Chapter').trim();
         best = {
-          title, html, plain, quality: score, paragraphCount: substantial,
+          title, html, plain, quality: score, paragraphCount: fragments,
           sourceSelector: picked ? selector :
             (priority >= 260 ? 'reader' : priority >= 170 ? 'article' : 'generic'),
         };
@@ -368,14 +380,41 @@
     } finally { iframe.remove(); }
   }
 
+  async function waitForVisibleChapter() {
+    if (challenge(document)) {
+      throw Error('Solve the site challenge in this tab, then press Resume.');
+    }
+    const immediate = selectContent(document);
+    if (immediate) return immediate;
+    // An already-open reader may still be hydrating when the bookmarklet is
+    // clicked. Wait for its visible DOM before making another request.
+    status('Waiting for the open reader to finish displaying chapter text…');
+    const deadline = Date.now() + WAIT_RENDER_MS;
+    let previous = '';
+    while (!stopped && Date.now() < deadline) {
+      await sleep(400);
+      if (stopped) return null;
+      if (challenge(document)) {
+        throw Error('Solve the site challenge in this tab, then press Resume.');
+      }
+      const candidate = selectContent(document);
+      if (!candidate) {
+        previous = '';
+        continue;
+      }
+      const signature = await contentSignature(candidate.plain);
+      if (signature === previous) return candidate;
+      previous = signature;
+    }
+    return null;
+  }
+
   async function fetchChapter(url) {
     if (!same(url)) throw Error('Refusing cross-origin navigation.');
     const normalized = normalize(url);
     if (normalized === normalize(location.href)) {
-      if (challenge(document)) {
-        throw Error('Solve the site challenge in this tab, then press Resume.');
-      }
-      const live = selectContent(document);
+      const live = await waitForVisibleChapter();
+      if (stopped) throw Error('Capture paused. Click Resume to continue.');
       if (live) return {result: live, doc: document, mode: 'visible'};
     }
 
