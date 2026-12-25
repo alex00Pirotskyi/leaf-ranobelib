@@ -365,6 +365,47 @@ test('a complete 500-chapter range is accepted and an oversized one is rejected'
   assert.equal(sent.find(item => item.type === 'done').lastUrl, allowed.at(-1));
 });
 
+test('reader structure: 55 paragraphs and Russian next link retain edition', () => {
+  const lines = Array.from({length:55}, (_, i) => 'Синтетический абзац для проверки структуры главы номер ' + i);
+  const {doc, clone} = shortReaderFixture(lines, false);
+  const query = '[data-reader-content] .text-content';
+  doc.querySelectorAll = q => q === query ? [doc.body] : [];
+  const {context} = harness({selector:'',visible:()=>true});
+  vm.runInContext(section('  function selectContent(', '  function challenge('), context);
+  const result = context.selectContent(doc);
+  assert.equal(result.html, clone.innerHTML);
+  assert.equal(result.paragraphCount,55);
+  const next = {textContent:'',getAttribute:k=>({href:'/read/v1/c2?bid=26858','aria-label':'Следующая глава'})[k]};
+  assert.equal(context.findNext(documentWithLinks([next]),first),'https://reader.example/read/v1/c2?bid=26858');
+});
+
+test('reader that finishes rendering during fallback is recovered', async () => {
+  let ready = false;
+  const expected = response(first).result;
+  const {context} = harness({document:{},challenge:()=>false,WAIT_RENDER_MS:1000,
+    Date:{now:()=>ready ? 0 : 2000 * ++ticks},selectContent:doc=>ready ? expected : null,
+    fetch:async()=>({url:first,ok:true,text:async()=>''}),
+    DOMParser:class {parseFromString(){return {};}},
+    loadFrame:async()=>{ready=true;return null;}});
+  let ticks = 0;
+  vm.runInContext(section('  async function waitForVisibleChapter(', '  function findNext('), context);
+  assert.equal((await context.fetchChapter(first)).result,expected);
+});
+
+test('two known URLs load concurrently and commit in order', async () => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const {context,sent} = harness({location:new URL('https://reader.example/other'),
+    fetchChapter:async url => {
+      if (url === first) await gate;
+      if (url === second) release();
+      return response(url);
+    }});
+  context.job = {token:'session',start:first,end:last,urls:[first,second,last],max:3};
+  await context.run();
+  assert.deepEqual(sent.filter(x=>x.type==='chapter').map(x=>x.url),[first,second,last]);
+});
+
 test('slow loads use the interval while fast loads wait only the balance', async () => {
   let clock = 0;
   const starts = [];
