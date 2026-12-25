@@ -19,7 +19,7 @@ class ChapterUrlPlan {
   final List<Uri> urls;
   final bool inferred;
   final String description;
-  static const int maxChapters = 120;
+  static const int maxChapters = 500;
 
   static ChapterUrlPlan parse(String first, String last) {
     final a = Uri.tryParse(first.trim());
