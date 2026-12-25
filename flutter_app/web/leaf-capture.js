@@ -11,7 +11,7 @@
   const LEAF_ORIGIN = 'https://alex00pirotskyi.github.io';
   const sessionToken=(new URLSearchParams(location.hash.slice(1))).get('leaf_session') || '';
   const offlineJob=window.__leafOfflineJobV2 || null;
-  const VERSION = '3.2';
+  const VERSION = '3.3';
   const MAX = 500;
   const MIN_TEXT = 150;
   const PACE_MS = 1200;
@@ -63,15 +63,6 @@
   }
   const pauseBtn = button('Pause', () => {stopped=true; status('Paused after ' + index + ' chapters.');});
   const resumeBtn = button('Resume', () => {stopped=false; if(job&&!busy) void run();});
-  let readerTab = null;
-  const openPending = button('Open missing chapter', () => {
-    const url = job?.urls?.length ? job.urls[index] : currentUrl;
-    if (!job || busy || !same(url)) return;
-    readerTab = window.open(normalize(url), '_blank');
-    status(readerTab ? 'Leave the new chapter tab open. Once the text appears, press Resume here.' :
-      'Allow pop-ups for this reader, then try again.');
-  });
-  openPending.style.display = 'none';
   button('Pick text area', () => {
     picker = true;
     status('Click a paragraph INSIDE the chapter, not the book menu.');
@@ -421,35 +412,64 @@
     return null;
   }
 
+  function readerBody(doc) {
+    const root = doc.querySelector('main[data-reader-content] .node-doc.text-content');
+    if (!root || !visible(root)) return null;
+    const lines = [];
+    for (const p of root.querySelectorAll('p.node-paragraph')) {
+      if (!visible(p) || p.closest('aside,nav,[hidden],[aria-hidden="true"],.ads,.advertisement,.comments')) continue;
+      const value = (p.innerText || '').trim();
+      if (value) lines.push(value);
+    }
+    const plain = lines.join(' ');
+    if (plain.length < MIN_TEXT) return null;
+    const html = lines.map(line => '<p>' + line.replaceAll('&','&amp;')
+      .replaceAll('<','&lt;').replaceAll('>','&gt;').replace(/\r?\n/g,'<br/>') + '</p>').join('');
+    if (html.length > MAX_HTML) throw Error('Chapter too large. Nothing was truncated.');
+    return {plain,html,title:(text(doc.querySelector('h1')) || doc.title).slice(0,190),
+      paragraphCount:lines.length,sourceSelector:'reader paragraphs'};
+  }
+
+  async function readInPlace(target) {
+    if (challenge(document)) throw Error('Solve the site challenge in this tab, then press Resume.');
+    if (normalize(location.href) !== target) {
+      const link = [...document.querySelectorAll('a[aria-label="Следующая глава"]')]
+        .find(a => normalize(a.href) === target && !a.hasAttribute('download') &&
+          (!a.target || a.target === '_self'));
+      if (!link) throw Error('No matching Next link for ' + target + '. Progress saved.');
+      // Let the reader router handle Next. Cancel ordinary document navigation
+      // so a full reload cannot destroy the collector session.
+      const guard = e => { if (e.target === link) e.preventDefault(); };
+      window.addEventListener('click', guard);
+      try { link.click(); } finally { window.removeEventListener('click', guard); }
+    }
+    let previous = '', since = 0;
+    const deadline = Date.now() + 30000;
+    while (!stopped && Date.now() < deadline) {
+      await sleep(250);
+      if (challenge(document)) throw Error('Reader requested verification. Progress saved.');
+      const result = normalize(location.href) === target ? readerBody(document) : null;
+      if (!result) { previous = ''; continue; }
+      const signature = await contentSignature(result.plain.replace(/\s+/g,' ').trim());
+      if (contentSignatures.has(signature)) { previous = ''; continue; }
+      if (signature !== previous) { previous = signature; since = Date.now(); continue; }
+      if (Date.now() - since >= 750 && normalize(location.href) === target)
+        return {doc:document,result,signature,mode:'reader'};
+    }
+    throw Error('Reader did not display fresh text for ' + target + '. Progress saved.');
+  }
+
   async function fetchChapter(url) {
     if (!same(url)) throw Error('Refusing cross-origin navigation.');
     const normalized = normalize(url);
+    if (location.hostname === 'ranobelib.me' && /\/read\/v\d+\/c/.test(new URL(normalized).pathname))
+      return readInPlace(normalized);
     if (normalized === normalize(location.href)) {
       const live = await waitForVisibleChapter(normalized);
       if (stopped) throw Error('Capture paused. Click Resume to continue.');
       if (live) return {result: live, doc: document, mode: 'visible'};
     }
 
-    // A user-opened same-origin tab can render when embedded pages cannot.
-    if (typeof readerTab !== 'undefined' && readerTab && !readerTab.closed) {
-      let doc;
-      try {
-        if (normalize(readerTab.location.href) === normalized) doc = readerTab.document;
-      } catch (_) {}
-      if (doc) {
-        if (challenge(doc)) throw Error('Complete verification in the chapter tab before resuming.');
-        const first = selectContent(doc);
-        if (!first) throw Error('Wait for the missing chapter to display, then Resume here.');
-        await sleep(480);
-        if (readerTab.document !== doc || normalize(readerTab.location.href) !== normalized ||
-            challenge(doc)) throw Error('Chapter tab changed. Check it and press Resume.');
-        const second = selectContent(doc);
-        if (!second || first.plain !== second.plain) throw Error('Chapter is still loading. Press Resume shortly.');
-        readerTab = null;
-        openPending.style.display = 'none';
-        return {doc, result: second, mode: 'reader-tab'};
-      }
-    }
     let response;
     try {
       response = await fetch(normalized, {
@@ -494,9 +514,7 @@
     // Keep the candidate so the user can inspect or explicitly accept a
     // legitimate repeated chapter; do not silently discard it.
     if (result) return {doc, result, mode: 'unresolved-repeat'};
-    if (typeof openPending !== 'undefined') openPending.style.display = 'inline-block';
-    throw Error('No readable chapter body at ' + normalized +
-      '. Saved ' + index + ' chapters. Click Open missing chapter, wait for text, then Resume here.');
+    throw Error('No readable text at ' + normalized + '. Progress saved.');
   }
 
   function findNext(doc, url) {
@@ -563,7 +581,7 @@
           pending || load(url);
         pending = null;
         const nextUrl = job.urls?.[index + 1];
-        if (nextUrl && index + 1 < max && same(nextUrl) && active && !approved &&
+        if (location.hostname !== 'ranobelib.me' && nextUrl && index + 1 < max && same(nextUrl) && active && !approved &&
             normalize(url) !== normalize(location.href)) {
           pending = load(nextUrl);
           // Observe early failures immediately, rethrow in chapter order.
