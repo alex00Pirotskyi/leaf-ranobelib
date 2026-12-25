@@ -55,7 +55,7 @@ Mobile saving needs a deliberate tap after a long job. EPUB file sharing is feat
 
 **Import files** accepts TXT, HTML/HTM, and chapter JSON. Files are ordered naturally (`1, 2, 10`), decoded as strict UTF-8, and validated before conversion. Invalid or missing chapter text rejects the batch. JSON metadata, language, expected chapter count, and `complete:false` survive import. Re-selecting files replaces the selection rather than silently duplicating it.
 
-Limits: 16 MB per file, 64 MB per import, 500 imported chapters. Limits produce errors instead of truncation.
+Limits: 500 chapters per capture session; 16 MB per imported file, 64 MB per import, and 500 imported chapters. Limits produce errors instead of truncation.
 
 ## CAPTCHA and other websites
 
@@ -67,7 +67,9 @@ Desktop capture and the personalized iPhone Safari bookmark remain experimental.
 
 **RanobeLIB authenticated full-book capture remains unverified.** Do not advertise universal one-click downloads from arbitrary sites.
 
-### Chapter text extraction and duplicate recovery (October 28, 2026)
+### Chapter text extraction and duplicate recovery
+
+The collector also recognizes short-paragraph prose in explicit reader regions and waits briefly for the visible reader to finish rendering before falling back to its normal request path. These changes are regression-tested on synthetic chapter pages; individual third-party sites may remain unsupported.
 
 The optional **Leaf Capture** bookmarklet now selects reader/chapter prose first
 instead of choosing the longest HTML container. It removes navigation, related
