@@ -26,17 +26,18 @@ const demoStart =
     'https://en.wikisource.org/wiki/Pride_and_Prejudice_(1817)/Chapter_1';
 const demoEnd =
     'https://en.wikisource.org/wiki/Pride_and_Prejudice_(1817)/Chapter_3';
+const helperVersion = '3.1';
 const bookmarklet = 'javascript:(function(){'
     'if(window.__leafCaptureV2){window.__leafCaptureV2.resume();return;}'
     'var s=document.createElement("script");'
-    's.src="https://alex00pirotskyi.github.io/leaf-ranobelib/leaf-capture.js?rev=20261225-reader-readiness";'
+    's.src="https://alex00pirotskyi.github.io/leaf-ranobelib/leaf-capture.js?rev=capture-3.1&t="+Date.now();'
     '(document.head||document.documentElement).appendChild(s);'
     '})()';
 
 void main() {
   ui_web.platformViewRegistry.registerViewFactory('leaf-bookmarklet', (int id) {
     final a = browser.AnchorElement(href: bookmarklet)
-      ..text = 'Drag Leaf Capture to bookmarks bar ↗'
+      ..text = 'Drag Leaf Capture v3.1 · 500 max ↗'
       ..title = 'Drag this link into the bookmarks bar, once.'
       ..style.cssText =
           'display:flex;align-items:center;justify-content:center;'
@@ -431,10 +432,11 @@ class _LeafHomeState extends State<LeafHome> {
           _done = _chapters.length;
           _status = 'Downloaded $_done / $_total reading sections';
         });
-        await _saveCheckpoint();
-        if (i + 1 < urls.length) {
-          await Future<void>.delayed(const Duration(milliseconds: 400));
-        }
+        await Future.wait<void>([
+          _saveCheckpoint(),
+          if (i + 1 < urls.length)
+            Future<void>.delayed(const Duration(milliseconds: 400)),
+        ]);
       }
       if (request == _run) {
         _selectionComplete = true;
@@ -475,6 +477,15 @@ class _LeafHomeState extends State<LeafHome> {
     if (data['leaf'] != 2) return;
     if (data['type'] == 'hello') {
       if (data['token'] != _token) return;
+      if (data['version'] != helperVersion ||
+          data['limit'] != ChapterUrlPlan.maxChapters) {
+        setState(() {
+          _busy = false;
+          _error = 'Outdated Leaf Capture. Export existing progress first. '
+              'Replace the bookmark below, reload the chapter tab and click the new bookmark.';
+        });
+        return;
+      }
       final pageUrl = (data['pageUrl'] ?? '').toString();
       final proposed = Uri.tryParse(pageUrl);
       final resumeUrl = !plan.inferred &&
@@ -500,6 +511,7 @@ class _LeafHomeState extends State<LeafHome> {
             _busy = true;
             _bookReady = false;
             _epub = null;
+            _error = null;
             _status = 'Capture connected. Reading chapters…';
           });
       } catch (_) {
@@ -940,7 +952,7 @@ class _LeafHomeState extends State<LeafHome> {
   Future<void> _copySelfContainedCapture() async {
     try {
       final response = await http
-          .get(Uri.base.resolve('leaf-capture.js?rev=20261225-reader-readiness'))
+          .get(Uri.base.resolve('leaf-capture.js?rev=capture-3.1'))
           .timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) {
         throw FormatException('Cannot load the in-page helper (HTTP ' +
@@ -969,7 +981,7 @@ class _LeafHomeState extends State<LeafHome> {
   Future<void> _loadCaptureSource() async {
     try {
       final response = await http
-          .get(Uri.base.resolve('leaf-capture.js?rev=20261225-reader-readiness'))
+          .get(Uri.base.resolve('leaf-capture.js?rev=capture-3.1'))
           .timeout(const Duration(seconds: 20));
       if (response.statusCode != 200) return;
       final source = utf8.decode(response.bodyBytes);
@@ -1148,7 +1160,10 @@ class _LeafHomeState extends State<LeafHome> {
           },
           if (_mode == Mode.links) ...[
             const SizedBox(height: 18),
-            ExpansionTile(
+            if (!_isPhone)
+              KeyedSubtree(key: _setupKey, child: _helperPanel())
+            else
+              ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 title: const Text('Capture help for other websites',
                     style: TextStyle(color: pine, fontSize: 14)),
@@ -1375,10 +1390,23 @@ class _LeafHomeState extends State<LeafHome> {
         ]),
       );
 
+  final _setupKey = GlobalKey();
+
   Widget _linksPanel() => _surface(Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _heading('01', 'Choose your chapter range'),
+          if (!_isPhone)
+            OutlinedButton.icon(
+              onPressed: () {
+                final target = _setupKey.currentContext;
+                if (target != null) {
+                  Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 250));
+                }
+              },
+              icon: const Icon(Icons.bookmark_add_outlined),
+              label: const Text('Add or update bookmark · v3.1'),
+            ),
           const SizedBox(height: 13),
           const Text(
               'Paste a Wikisource edition URL to find its chapters automatically. '
@@ -1483,12 +1511,12 @@ class _LeafHomeState extends State<LeafHome> {
           : _surface(Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _heading('02', 'Other websites — setup once'),
+                _heading('02', 'Add or update Leaf Capture'),
                 const SizedBox(height: 12),
                 const Text(
-                    'If direct browser requests are blocked, Leaf opens the '
-                    'normal reading website. The small helper runs in that source tab '
-                    'and collects accessible chapter text at a gentle pace.',
+                    'Show your bookmarks bar (Ctrl + Shift + B on Windows). '
+                    'Drag the green link below onto it. Replace any older Leaf bookmark. '
+                    'Reload the chapter tab and click the new bookmark there.',
                     style: TextStyle(color: muted, fontSize: 12, height: 1.6)),
                 const SizedBox(height: 13),
                 const SizedBox(
