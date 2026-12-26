@@ -11,7 +11,7 @@
   const LEAF_ORIGIN = 'https://alex00pirotskyi.github.io';
   const sessionToken=(new URLSearchParams(location.hash.slice(1))).get('leaf_session') || '';
   const offlineJob=window.__leafOfflineJobV2 || null;
-  const VERSION = '3.3';
+  const VERSION = '3.4';
   const MAX = 500;
   const MIN_TEXT = 150;
   const PACE_MS = 1200;
@@ -88,6 +88,16 @@
   });
   duplicateButton.style.display = 'none';
   button('Export JSON', downloadJson);
+  button('Find videos', () => {
+    if (window.__leafVideoV34) {
+      window.__leafVideoV34.show();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = LEAF_ORIGIN + '/leaf-ranobelib/leaf-video.js?rev=3.4&t=' + Date.now();
+    script.onerror = () => status('Video helper could not load. Open Leaf Video from the app and use its standalone bookmark where supported.');
+    (document.head || document.documentElement).appendChild(script);
+  });
   button('Close', () => {
     stopped = true; host.remove(); window.__leafCaptureV2=null;
   });
