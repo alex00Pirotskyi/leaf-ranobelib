@@ -109,7 +109,7 @@
   function videoResponse(response, candidate) {
     const final = urlFor(response.url || candidate.url);
     const t = mime(response.headers.get('content-type'));
-    if (!response.ok || !final || isStream(final)) return false;
+    if (!response.ok || response.status === 206 || !final || isStream(final)) return false;
     return allowed.has(t) ||
       (t === 'application/octet-stream' && !!extFor(final));
   }
