@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7f2">
+  <meta name="description" content="Leaf Video: find and save direct video files in your browser.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <title>Leaf 3.4 · Download video</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f8f7f2;color:#28382f;font:14px/1.55 system-ui,-apple-system,sans-serif}
+    main{width:min(850px,100%);margin:auto;padding:0 22px 48px}header{display:flex;align-items:center;gap:12px;border-bottom:1px solid #e3e7df;padding:20px 0}
+    header a{font-size:24px;font-weight:750;text-decoration:none;color:inherit;letter-spacing:-.8px}header span{margin-left:auto;color:#526458;font-size:12px}
+    .eyebrow{font-size:11px;color:#3c5f4a;font-weight:700;letter-spacing:1.4px;margin-top:35px}h1{font:normal clamp(33px,6vw,49px)/1.1 Georgia,serif;letter-spacing:-1px;margin:10px 0}
+    h2{font:normal 23px Georgia,serif;margin:0 0 12px}p{color:#526458;margin:8px 0 18px}.card{background:white;border:1px solid #e3e7df;border-radius:16px;padding:22px;margin-top:18px;box-shadow:0 7px 25px #00000007}
+    label{display:block;font-size:11px;font-weight:700;letter-spacing:1px;color:#526458;margin-bottom:7px}input,textarea{width:100%;padding:13px;border:1px solid #b9c6b7;border-radius:10px;font:inherit;color:#28382f;background:white}
+    input:focus,textarea:focus{outline:2px solid #78927f;outline-offset:1px}textarea{min-height:92px;font:12px monospace}.leaf-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+    .leaf-button,.leaf-secondary{display:inline-flex;align-items:center;justify-content:center;border-radius:9px;padding:12px 16px;font:inherit;font-size:13px;text-decoration:none;cursor:pointer}.leaf-button{background:#28382f;color:white;border:1px solid #28382f}.leaf-secondary{background:#f4f8f2;color:#3c5f4a;border:1px solid #afc0ae}.leaf-button:disabled{opacity:.5;cursor:wait}.leaf-secondary:not([href]):is(a){opacity:.5;pointer-events:none}
+    .leaf-row{padding:14px 0;border-top:1px solid #dce5da;overflow-wrap:anywhere}.leaf-row strong,.leaf-row small{display:block}.leaf-row small{color:#526458;margin:3px 0}.status{background:#eef3ec;border-radius:10px;padding:13px;color:#3c5f4a;margin:14px 0;overflow-wrap:anywhere}
+    .bookmark{display:block;border:1px dashed #799181;text-align:center;padding:13px;border-radius:10px;background:#f4faf2;color:#3c5f4a;font-weight:bold;cursor:grab;text-decoration:none}
+    .fine{font-size:12px;color:#65766a}footer{margin-top:25px;border-top:1px solid #e3e7df;padding-top:16px;color:#65766a;font-size:12px}
+    @media(max-width:480px){main{padding-inline:16px}.card{padding:16px}.leaf-actions>*{flex:1 1 auto}}
+  </style>
+</head>
+<body>
+<main id="leaf-video-app">
+  <header><a href="./" aria-label="Back to Leaf">leaf.</a><span>Version 3.4 · Browser only</span></header>
+  <div class="eyebrow">LEAF VIDEO</div>
+  <h1>Save a video.</h1>
+  <p>Paste a direct video link or a page containing a downloadable video. Files stay on your device.</p>
+  <section class="card">
+    <h2>Find video files</h2>
+    <form id="video-form">
+      <label for="video-url">VIDEO OR PAGE URL</label>
+      <input id="video-url" type="url" required inputmode="url" autocomplete="off" placeholder="https://example.com/video.mp4">
+      <div class="leaf-actions">
+        <button class="leaf-button" id="video-find" type="submit">Find videos</button>
+        <a class="leaf-secondary" id="video-open" target="_blank" rel="noopener noreferrer">Open source page ↗</a>
+      </div>
+    </form>
+    <div class="status" id="video-status" role="status" aria-live="polite">Ready. MP4, WebM, MOV and other direct video files are supported.</div>
+    <div id="video-results"></div>
+  </section>
+  <section class="card">
+    <h2>Find videos on an open page</h2>
+    <p>Some websites do not let another site read their HTML. Open the source page, play the video if necessary, then use the Leaf Video bookmark in that tab.</p>
+    <a class="bookmark" id="video-bookmark" href="#" draggable="true">Drag Leaf Video v3.4 to bookmarks ↗</a>
+    <div class="leaf-actions">
+      <button class="leaf-secondary" id="video-copy" type="button">Copy bookmarklet</button>
+      <button class="leaf-secondary" id="video-copy-full" type="button">Copy self-contained helper</button>
+    </div>
+    <textarea id="video-code" readonly hidden aria-label="Bookmarklet code"></textarea>
+    <p class="fine">On mobile, create a bookmark and paste the copied code into its URL field. If external scripts are blocked, try the self-contained helper where allowed. You can also find the video tool in Leaf Capture v3.4.</p>
+  </section>
+  <footer>Only save videos you have permission to download. Leaf does not decrypt protected content, reconstruct streaming playlists, bypass sign-in or handle every embedded player. Cross-site downloads require browser permission (CORS); buffered downloads are limited to 256 MiB. For larger files, use the source's native download if available.</footer>
+</main>
+<script src="leaf-video.js?rev=3.4" defer></script>
+</body>
+</html>
