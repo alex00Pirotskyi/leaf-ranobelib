@@ -55,6 +55,7 @@ test('cross-origin download accepts video bytes and rejects HTML, playlists and 
   assert.equal(videoResponse(response('text/html'), c), false);
   assert.equal(videoResponse(response('application/vnd.apple.mpegurl'), c), false);
   assert.equal(videoResponse(response('video/mp4',403), c), false);
+  assert.equal(videoResponse(response('video/mp4',206), c), false);
   const progress = [];
   const blob = await getVideo(c, n => progress.push(n), async () => response('video/mp4'));
   assert.equal(blob.type,'video/mp4');
