@@ -46,6 +46,8 @@ jobs:
         run: |
           node --check flutter_app/web/leaf-capture.js
           node scripts/capture-regression.cjs
+          node --check flutter_app/web/leaf-video.js
+          node --test scripts/video-regression.cjs
 
       - name: Build Flutter Web
         working-directory: flutter_app
