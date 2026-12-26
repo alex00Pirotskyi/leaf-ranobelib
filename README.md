@@ -13,6 +13,16 @@ Leaf is a Flutter web app for finding Russian and English reading material and p
 
 Featured books include **Капитанская дочка**, **Евгений Онегин**, **Alice's Adventures in Wonderland**, and a source-provided **Pride and Prejudice** EPUB. The Gutenberg card opens the provider's existing file; it does not scrape chapters or pretend Leaf has inspected an external download.
 
+## Leaf 3.4 — video downloads
+
+Select **Download video** in Leaf, then **Open Leaf Video** (or visit `video.html` directly). Paste a direct video link or a page URL, choose **Find videos**, and download an available file. The tool recognizes MP4, WebM, MOV, M4V, OGV, MKV and AVI links and explicit HTML video sources.
+
+If a page cannot be inspected from GitHub Pages because of CORS, use the separate **Leaf Video** bookmarklet on the open source page, or the **Find videos** button inside Leaf Capture v3.4. A self-contained video bookmarklet is also available. The scan is local and does not upload media or URLs to a conversion server. Direct same-origin files can use native browser saving; buffered cross-origin files are limited to 256 MiB. Some browsers require a second Save tap.
+
+Save only files you have permission to download. Leaf supports ordinary downloadable video files, not encrypted/DRM media, streaming playlists, MediaSource blobs, or inaccessible embedded players. A server may still prevent cross-origin reading or downloading; Leaf reports failures and offers the original file link without claiming to bypass them.
+
+Run the video unit tests with `node --test scripts/video-regression.cjs`.
+
 ## What is integrated
 
 | Source | Search in Leaf | Acquisition |
