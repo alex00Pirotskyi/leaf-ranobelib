@@ -26,18 +26,18 @@ const demoStart =
     'https://en.wikisource.org/wiki/Pride_and_Prejudice_(1817)/Chapter_1';
 const demoEnd =
     'https://en.wikisource.org/wiki/Pride_and_Prejudice_(1817)/Chapter_3';
-const helperVersion = '3.3';
+const helperVersion = '3.4';
 const bookmarklet = 'javascript:(function(){'
     'if(window.__leafCaptureV2){window.__leafCaptureV2.resume();return;}'
     'var s=document.createElement("script");'
-    's.src="https://alex00pirotskyi.github.io/leaf-ranobelib/leaf-capture.js?rev=capture-3.3&t="+Date.now();'
+    's.src="https://alex00pirotskyi.github.io/leaf-ranobelib/leaf-capture.js?rev=capture-3.4&t="+Date.now();'
     '(document.head||document.documentElement).appendChild(s);'
     '})()';
 
 void main() {
   ui_web.platformViewRegistry.registerViewFactory('leaf-bookmarklet', (int id) {
     final a = browser.AnchorElement(href: bookmarklet)
-      ..text = 'Drag Leaf Capture v3.3 · 500 max ↗'
+      ..text = 'Drag Leaf Capture v3.4 · 500 max ↗'
       ..title = 'Drag this link into the bookmarks bar, once.'
       ..style.cssText =
           'display:flex;align-items:center;justify-content:center;'
@@ -81,7 +81,7 @@ class LeafApp extends StatelessWidget {
       );
 }
 
-enum Mode { library, links, files }
+enum Mode { library, links, files, video }
 
 class LeafHome extends StatefulWidget {
   const LeafHome({super.key});
@@ -952,7 +952,7 @@ class _LeafHomeState extends State<LeafHome> {
   Future<void> _copySelfContainedCapture() async {
     try {
       final response = await http
-          .get(Uri.base.resolve('leaf-capture.js?rev=capture-3.3'))
+          .get(Uri.base.resolve('leaf-capture.js?rev=capture-3.4'))
           .timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) {
         throw FormatException('Cannot load the in-page helper (HTTP ' +
@@ -981,7 +981,7 @@ class _LeafHomeState extends State<LeafHome> {
   Future<void> _loadCaptureSource() async {
     try {
       final response = await http
-          .get(Uri.base.resolve('leaf-capture.js?rev=capture-3.3'))
+          .get(Uri.base.resolve('leaf-capture.js?rev=capture-3.4'))
           .timeout(const Duration(seconds: 20));
       if (response.statusCode != 200) return;
       final source = utf8.decode(response.bodyBytes);
@@ -1116,6 +1116,10 @@ class _LeafHomeState extends State<LeafHome> {
                 selected: _mode == Mode.files,
                 onSelected:
                     _busy ? null : (_) => setState(() => _mode = Mode.files)),
+            ChoiceChip(
+                label: const Text('Download video'),
+                selected: _mode == Mode.video,
+                onSelected: _busy ? null : (_) => setState(() => _mode = Mode.video)),
           ]),
           const SizedBox(height: 18),
           if (_savedJob != null && !_busy && _done == 0) ...[
@@ -1157,6 +1161,7 @@ class _LeafHomeState extends State<LeafHome> {
             Mode.library => _libraryPanel(),
             Mode.links => _linksPanel(),
             Mode.files => _filePanel(),
+            Mode.video => _videoPanel(),
           },
           if (_mode == Mode.links) ...[
             const SizedBox(height: 18),
@@ -1385,7 +1390,7 @@ class _LeafHomeState extends State<LeafHome> {
           const Spacer(),
           const Icon(Icons.lock_outline, size: 15, color: pine),
           const SizedBox(width: 6),
-          const Text('Browser only',
+          const Text('v3.4 · Browser only',
               style: TextStyle(color: pine, fontSize: 12)),
         ]),
       );
@@ -1405,7 +1410,7 @@ class _LeafHomeState extends State<LeafHome> {
                 }
               },
               icon: const Icon(Icons.bookmark_add_outlined),
-              label: const Text('Add or update bookmark · v3.3'),
+              label: const Text('Add or update bookmark · v3.4'),
             ),
           const SizedBox(height: 13),
           const Text(
@@ -1465,6 +1470,30 @@ class _LeafHomeState extends State<LeafHome> {
               'Other websites may need the capture help below. '
               'Login and CAPTCHA, when required, stay on the source website.',
               style: TextStyle(color: muted, fontSize: 11, height: 1.5)),
+        ],
+      ));
+
+  Widget _videoPanel() => _surface(Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _heading('04', 'Download video'),
+          const SizedBox(height: 12),
+          const Text(
+              'Paste a video link or a page URL. Find and save direct MP4, '
+              'WebM, MOV and other video files. Everything runs in your browser.',
+              style: TextStyle(color: muted, fontSize: 13, height: 1.55)),
+          const SizedBox(height: 18),
+          SizedBox(
+              width: double.infinity,
+              child: _button('Open Leaf Video', Icons.video_library_outlined, () {
+                browser.window.location.href = Uri.base.resolve('video.html').toString();
+              })),
+          const SizedBox(height: 12),
+          const Text(
+              'For pages that block cross-site access, use the video bookmarklet '
+              'or Find videos inside Leaf Capture v3.4. Protected streams are not supported. '
+              'Download only files you have permission to save.',
+              style: TextStyle(color: muted, fontSize: 12, height: 1.5)),
         ],
       ));
 
